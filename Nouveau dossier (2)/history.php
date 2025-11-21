@@ -72,24 +72,32 @@ $t = $translations[$lang];
 
 $user_id = $_SESSION['user'];
 
-// Get unique movies and series from watch history
+// Get unique movies and series from watch history, including series from watched episodes
 $stmt = $pdo->prepare("
-    SELECT DISTINCT wh.content_type, wh.content_id, MAX(wh.watched_at) as last_watched,
-           m.title, m.title_ru, m.description, m.description_ru, m.poster_path, m.genre,
-           s.title as s_title, s.title_ru as s_title_ru, s.description as s_description, s.description_ru as s_description_ru, s.poster_path as s_poster_path, s.genre as s_genre
+    SELECT DISTINCT
+        CASE WHEN wh.content_type = 'episode' THEN 'series' ELSE wh.content_type END as display_type,
+        CASE WHEN wh.content_type = 'episode' THEN e.series_id ELSE wh.content_id END as display_id,
+        MAX(wh.watched_at) as last_watched,
+        CASE WHEN wh.content_type = 'episode' THEN s.title ELSE m.title END as title,
+        CASE WHEN wh.content_type = 'episode' THEN s.title_ru ELSE m.title_ru END as title_ru,
+        CASE WHEN wh.content_type = 'episode' THEN s.description ELSE m.description END as description,
+        CASE WHEN wh.content_type = 'episode' THEN s.description_ru ELSE m.description_ru END as description_ru,
+        CASE WHEN wh.content_type = 'episode' THEN s.poster_path ELSE m.poster_path END as poster_path,
+        CASE WHEN wh.content_type = 'episode' THEN s.genre ELSE m.genre END as genre
     FROM watch_history wh
     LEFT JOIN movies m ON wh.content_type = 'movie' AND wh.content_id = m.id
-    LEFT JOIN series s ON wh.content_type = 'series' AND wh.content_id = s.id
-    WHERE wh.user_id = ? AND (wh.content_type = 'movie' OR wh.content_type = 'series')
-    GROUP BY wh.content_type, wh.content_id
+    LEFT JOIN episodes e ON wh.content_type = 'episode' AND wh.content_id = e.id
+    LEFT JOIN series s ON (wh.content_type = 'series' AND wh.content_id = s.id) OR (wh.content_type = 'episode' AND e.series_id = s.id)
+    WHERE wh.user_id = ?
+    GROUP BY display_type, display_id
     ORDER BY last_watched DESC
 ");
 $stmt->execute([$user_id]);
 $history = $stmt->fetchAll();
 
 // Separate movies and series
-$movies = array_filter($history, fn($item) => $item['content_type'] === 'movie');
-$series = array_filter($history, fn($item) => $item['content_type'] === 'series');
+$movies = array_filter($history, fn($item) => $item['display_type'] === 'movie');
+$series = array_filter($history, fn($item) => $item['display_type'] === 'series');
 ?>
 <!DOCTYPE html>
 <html lang="<?=$lang?>">
@@ -167,7 +175,7 @@ $series = array_filter($history, fn($item) => $item['content_type'] === 'series'
                 <div class="row">
                     <?php foreach ($movies as $movie): ?>
                         <div class="col-md-3 col-sm-6 mb-4">
-                            <a href="movie_detail.php?id=<?=$movie['content_id']?>&lang=<?=$lang?>" class="text-decoration-none">
+                            <a href="movie_detail.php?id=<?=$movie['display_id']?>&lang=<?=$lang?>" class="text-decoration-none">
                                 <div class="card hover-card" style="position: relative;">
                                     <?php if ($movie['poster_path']): ?>
                                         <img src="uploads/posters/<?=$movie['poster_path']?>" class="card-img-top" alt="<?=$movie[$lang == 'fr' ? 'title' : 'title_ru']?>" style="height: 250px; object-fit: cover;">
@@ -190,15 +198,15 @@ $series = array_filter($history, fn($item) => $item['content_type'] === 'series'
                 <div class="row">
                     <?php foreach ($series as $s): ?>
                         <div class="col-md-3 col-sm-6 mb-4">
-                            <a href="series_detail.php?id=<?=$s['content_id']?>&lang=<?=$lang?>" class="text-decoration-none">
+                            <a href="series_detail.php?id=<?=$s['display_id']?>&lang=<?=$lang?>" class="text-decoration-none">
                                 <div class="card hover-card" style="position: relative;">
-                                    <?php if ($s['s_poster_path']): ?>
-                                        <img src="uploads/posters/<?=$s['s_poster_path']?>" class="card-img-top" alt="<?=$s[$lang == 'fr' ? 's_title' : 's_title_ru']?>" style="height: 250px; object-fit: cover;">
-                                        <div class="genre-badge"><?=$s['s_genre']?></div>
+                                    <?php if ($s['poster_path']): ?>
+                                        <img src="uploads/posters/<?=$s['poster_path']?>" class="card-img-top" alt="<?=$s[$lang == 'fr' ? 'title' : 'title_ru']?>" style="height: 250px; object-fit: cover;">
+                                        <div class="genre-badge"><?=$s['genre']?></div>
                                     <?php endif; ?>
                                     <div class="card-body">
-                                        <h5 class="card-title"><?=$s[$lang == 'fr' ? 's_title' : 's_title_ru'] ?? $s['s_title']?></h5>
-                                        <p class="card-text"><?=$s[$lang == 'fr' ? 's_description' : 's_description_ru'] ?? $s['s_description']?></p>
+                                        <h5 class="card-title"><?=$s[$lang == 'fr' ? 'title' : 'title_ru'] ?? $s['title']?></h5>
+                                        <p class="card-text"><?=$s[$lang == 'fr' ? 'description' : 'description_ru'] ?? $s['description']?></p>
                                         <small class="text-muted">Vu le: <?=$s['last_watched']?></small>
                                     </div>
                                 </div>
